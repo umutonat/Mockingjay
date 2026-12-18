@@ -1,14 +1,15 @@
 {
+  "originHash" : "db129e9a43ee95c02125bd002a8445a517ad675475d62458a93f2dd3359f2e8c",
   "pins" : [
     {
-      "identity" : "runtime",
+      "identity" : "swift-syntax",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/wickwirew/Runtime",
+      "location" : "https://github.com/swiftlang/swift-syntax.git",
       "state" : {
-        "revision" : "dad03135d7701a4e7b3a4051e75d6b37bd8e178e",
-        "version" : "2.2.4"
+        "revision" : "4799286537280063c85a32f09884cfbca301b1a1",
+        "version" : "602.0.0"
       }
     }
   ],
-  "version" : 2
+  "version" : 3
 }

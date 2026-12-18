@@ -1,95 +1,180 @@
 import Foundation
-import Runtime
 
-/**
- Mockingjay simplifies the generation of mock objects
- - Author: [Umut Onat Artuvan](https://github.com/umutonat)
- - Version: 1.0.0
- */
-public struct Mockingjay {
-    /**
-     Creates a mock object
-     - returns: Provided type `T`
-     Example
-     ```
-     let users: Users? = try Mockingjay.mock()
-     ```
-     - Author:  [Umut Onat Artuvan](https://github.com/umutonat)
-     - Version: 1.0.0
-     */
-    public static func mock<T>() throws -> T? {
-        let info = try typeInfo(of: T.self)
-        var instance = try createInstance(of: T.self) as! T
+/// A type that provides a deterministic placeholder value and a random one for tests.
+public protocol Fixturable {
+    static var fixture: Self { get }
+    static func randomFixture(using generator: inout some RandomNumberGenerator) -> Self
+}
 
-        for property in info.properties {
-            if let value = try mockValue(value: property.type) {
-                try property.set(value: value, on: &instance)
-            }
-        }
-        return instance
+public extension Fixturable {
+    static func randomFixture(using _: inout some RandomNumberGenerator) -> Self {
+        fixture
     }
 
-    private static func mockValue(value: Any.Type) throws -> Any? {
-        switch value.self {
-        case is Int.Type:
-            return Int.random(in: Int.min ... Int.max)
+    static func randomFixture(seed: UInt64) -> Self {
+        var generator = SeededRandomNumberGenerator(seed: seed)
+        return randomFixture(using: &generator)
+    }
+}
 
-        case is Int8.Type:
-            return Int8.random(in: Int8.min ... Int8.max)
+/// SplitMix64. Output is stable per seed; standard library `random(in:using:)` mapping may differ across Swift releases.
+public struct SeededRandomNumberGenerator: RandomNumberGenerator, Sendable {
+    private var state: UInt64
 
-        case is Int16.Type:
-            return Int16.random(in: Int16.min ... Int16.max)
+    public init(seed: UInt64) {
+        state = seed
+    }
 
-        case is Int32.Type:
-            return Int32.random(in: Int32.min ... Int32.max)
+    public mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
+        return value ^ (value >> 31)
+    }
+}
 
-        case is Int64.Type:
-            return Int64.random(in: Int64.min ... Int64.max)
+// MARK: - Numbers
 
-        case is UInt.Type:
-            return UInt.random(in: UInt.min ... UInt.max)
+public extension Fixturable where Self: FixedWidthInteger {
+    static var fixture: Self {
+        0
+    }
 
-        case is UInt8.Type:
-            return UInt8.random(in: UInt8.min ... UInt8.max)
+    static func randomFixture(using generator: inout some RandomNumberGenerator) -> Self {
+        .random(in: 0 ... Self(clamping: 1000), using: &generator)
+    }
+}
 
-        case is UInt16.Type:
-            return UInt16.random(in: UInt16.min ... UInt16.max)
+public extension Fixturable where Self: BinaryFloatingPoint, Self.RawSignificand: FixedWidthInteger {
+    static var fixture: Self {
+        0
+    }
 
-        case is UInt32.Type:
-            return UInt32.random(in: UInt32.min ... UInt32.max)
+    static func randomFixture(using generator: inout some RandomNumberGenerator) -> Self {
+        .random(in: 0 ..< 1000, using: &generator)
+    }
+}
 
-        case is UInt64.Type:
-            return UInt64.random(in: UInt64.min ... UInt64.max)
+extension Int: Fixturable {}
+extension Int8: Fixturable {}
+extension Int16: Fixturable {}
+extension Int32: Fixturable {}
+extension Int64: Fixturable {}
+extension UInt: Fixturable {}
+extension UInt8: Fixturable {}
+extension UInt16: Fixturable {}
+extension UInt32: Fixturable {}
+extension UInt64: Fixturable {}
+extension Double: Fixturable {}
+extension Float: Fixturable {}
 
-        case is String.Type:
-            return UUID().uuidString
+extension Decimal: Fixturable {
+    public static var fixture: Decimal {
+        0
+    }
 
-        case is Bool.Type:
-            return Bool.random()
+    public static func randomFixture(using generator: inout some RandomNumberGenerator) -> Decimal {
+        Decimal(Int.random(in: 0 ... 100_000, using: &generator)) / 100
+    }
+}
 
-        case is Double.Type:
-            return Double.random(in:  Double.leastNormalMagnitude ... Double.greatestFiniteMagnitude)
+// MARK: - Text and values
 
-        case is Float.Type:
-            return Float.random(in: Float.leastNormalMagnitude ... Float.greatestFiniteMagnitude)
+extension Bool: Fixturable {
+    public static var fixture: Bool {
+        false
+    }
 
-        case is Decimal.Type:
-            return Decimal(Double.random(in:  Double.leastNormalMagnitude ... Double.greatestFiniteMagnitude))
+    public static func randomFixture(using generator: inout some RandomNumberGenerator) -> Bool {
+        .random(using: &generator)
+    }
+}
 
-        case is Date.Type:
-            return Date()
+extension Character: Fixturable {
+    public static var fixture: Character {
+        "a"
+    }
 
-        case is UUID.Type:
-            return UUID()
+    public static func randomFixture(using generator: inout some RandomNumberGenerator) -> Character {
+        "abcdefghijklmnopqrstuvwxyz".randomElement(using: &generator) ?? fixture
+    }
+}
 
-        case is Data.Type:
-            return try JSONEncoder().encode(UUID().uuidString)
+extension String: Fixturable {
+    public static var fixture: String {
+        ""
+    }
 
-        case is Character.Type:
-            return UUID().uuidString.first
+    public static func randomFixture(using generator: inout some RandomNumberGenerator) -> String {
+        String((0 ..< 8).map { _ in Character.randomFixture(using: &generator) })
+    }
+}
 
-        default:
-            return nil
-        }
+extension Date: Fixturable {
+    public static var fixture: Date {
+        Date(timeIntervalSince1970: 0)
+    }
+
+    public static func randomFixture(using generator: inout some RandomNumberGenerator) -> Date {
+        Date(timeIntervalSince1970: .random(in: 0 ..< 2_000_000_000, using: &generator))
+    }
+}
+
+extension UUID: Fixturable {
+    public static var fixture: UUID {
+        UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    }
+
+    public static func randomFixture(using generator: inout some RandomNumberGenerator) -> UUID {
+        let bytes = (generator.next(), generator.next())
+        return withUnsafeBytes(of: bytes) { UUID(uuid: $0.load(as: uuid_t.self)) }
+    }
+}
+
+extension Data: Fixturable {
+    public static var fixture: Data {
+        Data()
+    }
+
+    public static func randomFixture(using generator: inout some RandomNumberGenerator) -> Data {
+        Data((0 ..< 8).map { _ in UInt8.random(in: .min ... .max, using: &generator) })
+    }
+}
+
+extension URL: Fixturable {
+    public static var fixture: URL {
+        URL(string: "https://example.com")!
+    }
+
+    public static func randomFixture(using generator: inout some RandomNumberGenerator) -> URL {
+        fixture.appendingPathComponent(String.randomFixture(using: &generator))
+    }
+}
+
+// MARK: - Containers
+
+/// Empty or nil, so recursive types terminate.
+extension Optional: Fixturable {
+    public static var fixture: Wrapped? {
+        nil
+    }
+}
+
+extension Array: Fixturable {
+    public static var fixture: [Element] {
+        []
+    }
+}
+
+extension Set: Fixturable {
+    public static var fixture: Set<Element> {
+        []
+    }
+}
+
+extension Dictionary: Fixturable {
+    public static var fixture: [Key: Value] {
+        [:]
     }
 }
